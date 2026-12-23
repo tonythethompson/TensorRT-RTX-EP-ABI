@@ -20,7 +20,7 @@ NvTensorRTRTX execution provider, why you would want to, and what it costs.
 
 | Mode | Provider option | Allocation path |
 |---|---|---|
-| **Async (default)** | option omitted, or `"nv_use_sync_gpu_allocator": "0"` | TensorRT RTX default allocator: `cudaMallocAsync` when CUDA memory pools are supported, `cudaMalloc` otherwise |
+| **Async (default)** | option omitted, or `"nv_use_sync_gpu_allocator": "0"` | `GpuAsyncAllocator`: `cudaMallocAsync`, waiting for default-stream allocations to complete, when CUDA memory pools are supported; TensorRT RTX default allocator (`cudaMalloc`) otherwise |
 | **Sync (opt-in)** | `"nv_use_sync_gpu_allocator": "1"` | `GpuSyncAllocator` installed via `setGpuAllocator()`: all TensorRT allocations go through the EP's cudaMalloc-backed BFC arena |
 
 ### Background

@@ -3377,6 +3377,19 @@ TensorrtRtxExecutionProvider::TensorrtRtxExecutionProvider(TensorrtRtxExecutionP
                                                             msg.c_str(), ORT_FILE, __LINE__, __FUNCTION__));
             }
         }
+
+        // Replace TensorRT RTX's default async allocator with an equivalent that completes default-stream
+        // allocations before returning them (see GpuAsyncAllocator). Without CUDA memory pools the default
+        // allocator uses cudaMalloc, which has no such ordering requirement, so it is left in place.
+        if (runtime_ && sync_gpu_allocator_ == nullptr)
+        {
+            int pools_supported = 0;
+            CUDA_CALL_THROW(cudaDeviceGetAttribute(&pools_supported, cudaDevAttrMemoryPoolsSupported, device_id_));
+            if (pools_supported != 0)
+            {
+                runtime_->setGpuAllocator(factory_.GetAsyncGpuAllocator());
+            }
+        }
     }
 
     // This is the first call into TensorRT, so it is what resolves the delay-loaded library. When

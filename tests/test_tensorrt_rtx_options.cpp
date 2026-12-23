@@ -8,11 +8,14 @@
 
 #include <cuda.h>
 
+#include "gpu_async_allocator.h"
+
 #ifdef _WIN32
 #include <windows.h>
 #endif
 
 #include <atomic>
+#include <chrono>
 #include <cstring>
 #include <filesystem>
 #include <fstream>
@@ -456,6 +459,36 @@ TEST(TensorRTRTXEpTest_Options, SyncGpuAllocator)
     auto io_binding = generate_io_binding(session);
     Ort::RunOptions run_options;
     session.Run(run_options, io_binding);
+}
+
+// TensorRT RTX may use a default-stream allocation from a stream that CUDA does not order after the
+// default stream, so GpuAsyncAllocator must not return one while default-stream work is pending.
+TEST(TensorRTRTXEpTest_Options, AsyncGpuAllocatorCompletesDefaultStreamAllocations)
+{
+    int device_count = 0;
+    if (cudaGetDeviceCount(&device_count) != cudaSuccess || device_count == 0)
+    {
+        GTEST_SKIP() << "No CUDA device";
+    }
+
+    constexpr uint64_t kBufferBytes = 9728U;
+    std::atomic<bool> pending_work_done{false};
+    const cudaHostFn_t slow_work = [](void* done)
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(200));
+        static_cast<std::atomic<bool>*>(done)->store(true);
+    };
+
+    trt_rtx_ep::GpuAsyncAllocator allocator;
+    ASSERT_EQ(cudaLaunchHostFunc(nullptr, slow_work, &pending_work_done), cudaSuccess);
+    void* const memory = allocator.allocateAsync(kBufferBytes, 0U, 0U, nullptr);
+    const bool completed_on_return = pending_work_done.load();
+    ASSERT_EQ(cudaStreamSynchronize(nullptr), cudaSuccess);
+
+    ASSERT_NE(memory, nullptr);
+    EXPECT_TRUE(completed_on_return);
+    EXPECT_TRUE(allocator.deallocateAsync(memory, nullptr));
+    EXPECT_EQ(allocator.allocateAsync(0U, 0U, 0U, nullptr), nullptr);
 }
 
 TEST(TensorRTRTXEpTest_Options, MultiRotaryCacheConcatOffsetAcceptsPrefixedOption)

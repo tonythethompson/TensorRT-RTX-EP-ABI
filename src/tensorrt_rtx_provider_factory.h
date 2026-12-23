@@ -32,6 +32,7 @@
 
 #include "cuda_mempool_arena.h"
 #include "ep_utils.h"
+#include "gpu_async_allocator.h"
 #include "gpu_sync_allocator.h"
 
 // Forward declarations for ORT types
@@ -130,6 +131,12 @@ public:
     //! Factory ownership ensures the allocator remains valid for all TensorRT objects created by
     //! EP sessions from this factory.
     GpuSyncAllocator* GetOrCreateSyncGpuAllocator(uint32_t device_id);
+
+    //! \brief The factory-owned default TensorRT allocator (stream-ordered; see GpuAsyncAllocator).
+    GpuAsyncAllocator* GetAsyncGpuAllocator()
+    {
+        return &async_gpu_allocator_;
+    }
 
     //! \brief Latch the device's async mempool off after a runtime allocation
     //! failure, so subsequent runs use the synchronous cudaMalloc arena. Idempotent;
@@ -239,6 +246,9 @@ private:
     //! destroyed before the arenas they borrow when the factory is released.
     std::mutex sync_gpu_allocators_mutex_;
     std::unordered_map<uint32_t, std::unique_ptr<GpuSyncAllocator>> sync_gpu_allocators_;
+
+    //! Default TensorRT allocator. Stateless, so one instance serves every device.
+    GpuAsyncAllocator async_gpu_allocator_;
 
     //! \brief Create a BFC arena backed by a TensorrtRtxAllocator (cudaMalloc/cudaFree) for the
     //! given device. Shared by CreateAllocatorImpl and GetOrCreateDeviceArena so the creation code
